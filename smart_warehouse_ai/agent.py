@@ -56,6 +56,41 @@ def choose_target(obs) -> Cell:
     target = obs['goal'] if obs['carrying'] else obs['pickup']
     return (int(target[0]), int(target[1]))
 
+def bfs_first_action(grid, start: Cell, target: Cell) -> Optional[str]:
+    """BFS tìm đường ngắn nhất từ start tới target.
+
+    Trả về hành động đầu tiên trên đường đi, hoặc None nếu
+    start == target hoặc không tồn tại đường đi.
+    """
+    if start == target:
+        return None
+
+    queue = deque([start])
+    # parent[ô] = (ô trước đó, hành động đã dùng để tới ô này)
+    parent: Dict[Cell, Optional[Tuple[Cell, str]]] = {start: None}
+
+    while queue:
+        cur = queue.popleft()
+        if cur == target:
+            break
+        for action in ACTIONS:
+            dr, dc = MOVES[action]
+            nxt = (cur[0] + dr, cur[1] + dc)
+            if nxt in parent or not is_free(grid, nxt[0], nxt[1]):
+                continue
+            parent[nxt] = (cur, action)
+            queue.append(nxt)
+
+    if target not in parent:
+        return None
+
+    # Truy ngược từ target về start để lấy hành động đầu tiên.
+    cell, first_action = target, None
+    while parent[cell] is not None:
+        prev, action = parent[cell]
+        first_action = action
+        cell = prev
+    return first_action
 
 def safe_fallback_action(grid, pos: Cell) -> str:
     """Hành động dự phòng khi không có đường đi hoặc đã đứng ở mục tiêu.
@@ -68,81 +103,20 @@ def safe_fallback_action(grid, pos: Cell) -> str:
             return action
     return DEFAULT_ACTION
 
-
-# --------------------------------------------------------------------------
-# Version 1 – BFS + Re-planning
-# --------------------------------------------------------------------------
-
-class BFSPlanner:
-    """V1: BFS tìm đường ít bước nhất, tính lại ở mỗi lượt act()."""
-
-    def reset(self, obs):
-        """BFS không cần chuẩn bị trước nên không có gì để khởi tạo."""
-
-    def _bfs(self, grid, start: Cell, target: Cell) -> Optional[str]:
-        """BFS từ start tới target; trả về hành động đầu tiên (None nếu không có)."""
-        if start == target:
-            return None
-
-        queue = deque([start])
-        parent: Dict[Cell, Optional[Tuple[Cell, str]]] = {start: None}
-
-        while queue:
-            cur = queue.popleft()
-            if cur == target:
-                break
-            for action in ACTIONS:
-                dr, dc = MOVES[action]
-                nxt = (cur[0] + dr, cur[1] + dc)
-                if nxt in parent or not is_free(grid, nxt[0], nxt[1]):
-                    continue
-                parent[nxt] = (cur, action)
-                queue.append(nxt)
-
-        if target not in parent:
-            return None
-
-        # Truy ngược từ target về start để lấy hành động đầu tiên.
-        cell, first_action = target, None
-        while parent[cell] is not None:
-            prev, action = parent[cell]
-            first_action = action
-            cell = prev
-        return first_action
-
-    def act(self, obs) -> str:
-        """Re-planning: chạy lại BFS từ vị trí thực tế hiện tại."""
-        grid = obs['grid']
-        pos = (int(obs['position'][0]), int(obs['position'][1]))
-        action = self._bfs(grid, pos, choose_target(obs))
-        return action if action is not None else safe_fallback_action(grid, pos)
-
-# --------------------------
-# Lớp agent
-# --------------------------
-
-
 class Agent:
     """Replace the placeholder logic with your team's chosen AI solution."""
 
     def __init__(self):
         # TODO: Initialize your model, policy, or search data structures.
-        self.mode = 'v1_bfs'
-        self.last_observation = None
-        self.planner = None
-
-    def _build_planner(self):
-        return BFSPlanner()    
+        self.last_observation = None 
 
     def reset(self, obs):
         """Initialize the agent for a new episode (obs: dict)."""
         # TODO: Inspect the map, initialize state, and optionally plan/train.
         # Do not assume a fixed map, starting position, or random seed.
         self.last_observation = obs
-        self.planner = self._build_planner()
-        self.planner.reset(obs)
 
-    def act(self, obs):
+    def act(self, obs) -> str:
         """Choose the next action based on the CURRENT observation.
 
         Return exactly one of: UP, RIGHT, DOWN, LEFT.
@@ -150,9 +124,9 @@ class Agent:
         """
         # TODO: Replace the placeholder with your team's algorithm.
         self.last_observation = obs
-        if self.planner is None:
-            self.reset(obs)
-        action = self.planner.act(obs)
-        return action if action in ACTIONS else DEFAULT_ACTION
+        grid = obs['grid']
+        pos = (int(obs['position'][0]), int(obs['position'][1]))
+        action = bfs_first_action(grid, pos, choose_target(obs))
+        return action if action is not None else safe_fallback_action(grid, pos)
 
     # Add your helper functions/classes in this file as needed.
